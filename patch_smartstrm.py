@@ -57,18 +57,6 @@ EXTRA = {
     ],
 }
 
-# License log strings inside the inner ELF .rodata (same byte length).
-LOGS = {
-    "fnos": [
-        (0x40516CB, "未加载到许可信息，可使用免费版", "✅许可校验通过，专业功能已启用"),
-        (0x405168B, "正在验证许可证...", "初始化本地许可..."),
-    ],
-    "docker": [
-        (0x41E5E09, "未加载到许可信息，可使用免费版", "✅许可校验通过，专业功能已启用"),
-        (0x41E5DC9, "正在验证许可证...", "初始化本地许可..."),
-    ],
-}
-
 UI_OLD = b"this.license = licenseRes.data;"
 UI_NEW = (
     b"this.license = Object.assign({}, licenseRes.data, "
@@ -191,20 +179,6 @@ def main() -> int:
         else:
             raise SystemExit(f"unexpected bytes at hard patch {hex(p)}: {cur.hex(' ')}")
 
-    for xoff, old_text, new_text in LOGS[v]:
-        old_b = old_text.encode("utf-8")
-        new_b = new_text.encode("utf-8")
-        assert len(old_b) == len(new_b), (len(old_b), len(new_b))
-        p = elf + xoff
-        cur = payload[p:p + len(old_b)]
-        if cur == old_b:
-            payload = payload[:p] + new_b + payload[p + len(new_b):]
-            print(f"[+] log text {hex(p)} patched ({len(new_b)} bytes)")
-        elif cur == new_b:
-            print(f"[=] log text {hex(p)} already patched")
-        else:
-            raise SystemExit(f"unexpected log string at {hex(p)}: {cur.hex(' ')}")
-
     payload = patch_ui(payload)
 
     comp = compress_payload(payload)
@@ -224,9 +198,6 @@ def main() -> int:
     assert p2[e2 + off:e2 + off + len(new)] == new
     for xoff, _before, xafter in EXTRA[v]:
         assert p2[e2 + xoff:e2 + xoff + len(xafter)] == xafter
-    for xoff, _old_text, new_text in LOGS[v]:
-        nb = new_text.encode("utf-8")
-        assert p2[e2 + xoff:e2 + xoff + len(nb)] == nb
     assert UI_NEW in p2
     print("[+] self-check OK")
     return 0
