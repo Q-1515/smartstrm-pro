@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Patch SmartStrm v0.5.3 Nuitka onefile binaries so LicenseManager.is_licensed() returns True.
+"""Patch SmartStrm v0.5.3 Nuitka onefile binaries so Pro is fully unlocked.
 
 Variants (both amd64 Linux ELF, Nuitka onefile, zstd payload):
   fnos   : server/SmartStrm from SmartStrm_0.5.3_x86.fpk   (glibc build)
   docker : /app/SmartStrm from cp0204/smartstrm:v0.5.3     (musl build)
+
+Patches:
+  1. LicenseManager.is_licensed(): force the Py_True return path.
+  2. Embedded templates/index.html: force license.valid = true so the web UI
+     unlocks the 302 proxy toggle and hides the "免费版" state.
 
 Usage:
   python patch_smartstrm.py <SmartStrm-original> <SmartStrm-patched> [fnos|docker|auto]
@@ -35,6 +40,13 @@ VARIANTS = {
     ),
 }
 
+UI_OLD = b"this.license = licenseRes.data;"
+UI_NEW = (
+    b"this.license = Object.assign({}, licenseRes.data, "
+    b"{valid:true,plan:'pro',email:licenseRes.data.email||'pro@local',"
+    b"expires_str:licenseRes.data.expires_str||'2099-12-31 23:59:59'});"
+)
+
 
 def decompress_payload(raw: bytes) -> bytes:
     if hasattr(zstd, "ZstdFile"):
@@ -54,6 +66,44 @@ def compress_payload(data: bytes) -> bytes:
             out += c.flush()
         return out
     return zstd.compress(data, level=level)
+
+
+def patch_ui(payload: bytes) -> bytes:
+    """Rewrite templates/index.html inside the Nuitka payload and fix its size field."""
+    pos = 0
+    count = 0
+    while pos < len(payload):
+        z = payload.find(b"\x00", pos)
+        if z < 0 or z - pos > 512:
+            break
+        name = payload[pos:z]
+        if z + 10 > len(payload):
+            break
+        size = struct.unpack_from("<Q", payload, z + 2)[0]
+        ds = z + 10
+        if ds + size > len(payload):
+            break
+        if name == b"templates/index.html":
+            content = payload[ds:ds + size]
+            if UI_OLD in content:
+                content = content.replace(UI_OLD, UI_NEW, 1)
+                payload = payload[:ds] + content + payload[ds + size:]
+                # size field is at z+2; mutate a bytearray copy for the write.
+                ba = bytearray(payload)
+                struct.pack_into("<Q", ba, z + 2, len(content))
+                payload = bytes(ba)
+                print(f"[+] UI patched: templates/index.html {size} -> {len(content)} bytes")
+                count += 1
+            elif UI_NEW in content:
+                print("[=] UI already patched")
+                count += 1
+            else:
+                raise SystemExit("UI license assignment not found in templates/index.html")
+            break
+        pos = ds + size
+    if count == 0:
+        raise SystemExit("templates/index.html entry not found in payload")
+    return payload
 
 
 def main() -> int:
@@ -101,6 +151,8 @@ def main() -> int:
         payload = payload[:pos] + new + payload[pos + len(new):]
         print(f"[+] variant {v}: patched {hex(pos)}: {orig.hex(' ')} -> {new.hex(' ')}")
 
+    payload = patch_ui(payload)
+
     comp = compress_payload(payload)
     new_outer = outer[:payload_start] + b"KAY" + comp + struct.pack("<Q", len(comp) + 3)
     with open(dst, "wb") as f:
@@ -108,7 +160,7 @@ def main() -> int:
     os.chmod(dst, 0o755)
     print(f"[+] wrote {dst}: {len(new_outer)} bytes (payload {len(comp) + 3})")
 
-    # Self-check: re-read, unpack, verify magic and patch bytes.
+    # Self-check: re-read, unpack, verify ELF patch bytes and UI override.
     chk = open(dst, "rb").read()
     n2 = struct.unpack_from("<Q", chk, len(chk) - 8)[0]
     s2 = len(chk) - 8 - n2
@@ -116,6 +168,7 @@ def main() -> int:
     p2 = decompress_payload(chk[s2 + 3:len(chk) - 8])
     e2 = p2.find(b"\x7fELF")
     assert p2[e2 + off:e2 + off + len(new)] == new
+    assert UI_NEW in p2
     print("[+] self-check OK")
     return 0
 
