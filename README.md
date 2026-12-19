@@ -12,7 +12,6 @@ The binary patch also hard-disables the remote checks:
 
 - `LicenseManager._load_offline_license()` returns `None` (no local license/env parsing)
 - `LicenseManager._request_online_license()` returns `None` (no request to `licenserver.0x69.win`)
-- `LicenseManager.init()` returns `None` (no startup license log or verification calls)
 - `Telemetry.is_enable()` returns `Py_False` (telemetry off even without env)
 - `LicenseManager.is_licensed()` always returns `Py_True`
 - `templates/index.html` forces `license.valid=true`
