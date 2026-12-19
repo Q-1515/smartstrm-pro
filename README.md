@@ -15,6 +15,7 @@ The binary patch also hard-disables the remote checks:
 - `Telemetry.is_enable()` returns `Py_False` (telemetry off even without env)
 - `LicenseManager.is_licensed()` always returns `Py_True`
 - `templates/index.html` forces `license.valid=true`
+- startup log text is rewritten to `初始化本地许可...` / `✅许可校验通过，专业功能已启用`
 
 The `LICENSE=` env var should stay empty. Cloud-drive OAuth and version update
 checks are separate features and are not part of license verification.
