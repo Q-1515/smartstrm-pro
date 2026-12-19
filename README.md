@@ -7,6 +7,11 @@ Push this directory to a GitHub repository. The workflow will:
 3. patch `LicenseManager.is_licensed()` to always return `True`
 4. rebuild the image and push it to GHCR
 
+The image sets `TELEMETRY=false`, so the anonymous telemetry client is disabled.
+Online license verification is not triggered while `LICENSE` is empty; the
+`license.valid` UI override and the `is_licensed()` patch replace local license
+checking. The `LICENSE=` env var should stay empty.
+
 ## Push
 
 ```bash
