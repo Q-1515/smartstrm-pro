@@ -1,0 +1,56 @@
+name: build-smartstrm-pro-image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Pull upstream image and extract /app/SmartStrm
+        run: |
+          docker pull cp0204/smartstrm:v0.5.3
+          docker create --name smartstrm-src cp0204/smartstrm:v0.5.3
+          docker cp smartstrm-src:/app/SmartStrm ./SmartStrm.orig
+          docker rm smartstrm-src
+          chmod +x SmartStrm.orig
+          ls -lh SmartStrm.orig
+
+      - name: Patch is_licensed -> True
+        run: |
+          python patch_smartstrm.py SmartStrm.orig SmartStrm.patched docker
+          ls -lh SmartStrm.patched
+          sha256sum SmartStrm.patched
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set lowercase image name
+        run: echo "IMAGE=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/smartstrm-pro" >> "$GITHUB_ENV"
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:0.5.3
+            ${{ env.IMAGE }}:latest
