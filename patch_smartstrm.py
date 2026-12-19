@@ -40,6 +40,23 @@ VARIANTS = {
     ),
 }
 
+# Extra function-entry stubs: `lea rax, [rip+disp]; ret`
+# - _load_offline_license   -> return None (skip LOCAL/LICENSE parsing)
+# - _request_online_license -> return None (never contact licenserver.0x69.win)
+# - Telemetry.is_enable     -> return Py_False (hard-disable telemetry)
+EXTRA = {
+    "fnos": [
+        (0x1478F10, bytes.fromhex("41 57 41 56 41 55 41 54"), bytes.fromhex("48 8D 05 39 26 17 03 C3")),
+        (0x147F8B0, bytes.fromhex("41 57 41 56 41 55 41 54"), bytes.fromhex("48 8D 05 99 BC 16 03 C3")),
+        (0x154F2B0, bytes.fromhex("41 57 41 56 41 55 41 54"), bytes.fromhex("48 8D 05 09 59 05 03 C3")),
+    ],
+    "docker": [
+        (0x14F5600, bytes.fromhex("41 57 41 56 41 55 41 54"), bytes.fromhex("48 8D 05 59 0A 22 03 C3")),
+        (0x14FD800, bytes.fromhex("41 57 41 56 41 55 41 54"), bytes.fromhex("48 8D 05 59 88 21 03 C3")),
+        (0x15D43E0, bytes.fromhex("41 56 41 55 41 54 55 48"), bytes.fromhex("48 8D 05 19 17 14 03 C3")),
+    ],
+}
+
 UI_OLD = b"this.license = licenseRes.data;"
 UI_NEW = (
     b"this.license = Object.assign({}, licenseRes.data, "
@@ -151,6 +168,17 @@ def main() -> int:
         payload = payload[:pos] + new + payload[pos + len(new):]
         print(f"[+] variant {v}: patched {hex(pos)}: {orig.hex(' ')} -> {new.hex(' ')}")
 
+    for xoff, before, after in EXTRA[v]:
+        p = elf + xoff
+        cur = payload[p:p + len(before)]
+        if cur == before:
+            payload = payload[:p] + after + payload[p + len(after):]
+            print(f"[+] hard patch {hex(p)}: {before.hex(' ')} -> {after.hex(' ')}")
+        elif cur == after:
+            print(f"[=] hard patch {hex(p)}: already applied")
+        else:
+            raise SystemExit(f"unexpected bytes at hard patch {hex(p)}: {cur.hex(' ')}")
+
     payload = patch_ui(payload)
 
     comp = compress_payload(payload)
@@ -168,6 +196,8 @@ def main() -> int:
     p2 = decompress_payload(chk[s2 + 3:len(chk) - 8])
     e2 = p2.find(b"\x7fELF")
     assert p2[e2 + off:e2 + off + len(new)] == new
+    for xoff, _before, xafter in EXTRA[v]:
+        assert p2[e2 + xoff:e2 + xoff + len(xafter)] == xafter
     assert UI_NEW in p2
     print("[+] self-check OK")
     return 0

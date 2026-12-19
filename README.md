@@ -8,9 +8,16 @@ Push this directory to a GitHub repository. The workflow will:
 4. rebuild the image and push it to GHCR
 
 The image sets `TELEMETRY=false`, so the anonymous telemetry client is disabled.
-Online license verification is not triggered while `LICENSE` is empty; the
-`license.valid` UI override and the `is_licensed()` patch replace local license
-checking. The `LICENSE=` env var should stay empty.
+The binary patch also hard-disables the remote checks:
+
+- `LicenseManager._load_offline_license()` returns `None` (no local license/env parsing)
+- `LicenseManager._request_online_license()` returns `None` (no request to `licenserver.0x69.win`)
+- `Telemetry.is_enable()` returns `Py_False` (telemetry off even without env)
+- `LicenseManager.is_licensed()` always returns `Py_True`
+- `templates/index.html` forces `license.valid=true`
+
+The `LICENSE=` env var should stay empty. Cloud-drive OAuth and version update
+checks are separate features and are not part of license verification.
 
 ## Push
 
